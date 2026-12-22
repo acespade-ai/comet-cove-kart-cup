@@ -35,6 +35,9 @@ and slingshot past. **P / ESC** pauses mid-race.
 - `game/src/items.js` — item crates, weighted draws, hazards
 - `game/src/render.js` — pseudo-3D projection and all canvas painting
 - `game/src/hud.js` — lap counter, minimap, title/countdown/results
+- `game/src/effects.js` — particle pool: drift smoke, boost flames, confetti
+- `game/src/ghost.js` — best-lap ghost recording, live delta, minimap marker
+- `game/src/commentary.js` — event-driven race caller ticker
 - `game/src/audio.js` — WebAudio synth engine and effects
 - `game/src/shots.js` — deterministic screenshot scenes
 - `main.ts` — hands the game in (copies `game/` + `screenshots/`, writes the dossier)

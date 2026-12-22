@@ -3,6 +3,7 @@
 import { W, H } from './render.js';
 import { ITEMS } from './items.js';
 import { TOTAL_LAPS } from './track.js';
+import { formatDelta } from './ghost.js';
 
 const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][((n % 100) > 10 && (n % 100) < 14) ? 0 : Math.min(n % 10, 4)] || 'th');
 export { ordinal };
@@ -26,6 +27,13 @@ export function drawHud(ctx, state) {
   if (bestLap) {
     ctx.fillStyle = '#9be7c4'; ctx.font = 'bold 19px Trebuchet MS';
     ctx.fillText(`best ${bestLap.toFixed(1)}s`, 214, 104);
+  }
+  // Live delta against your best-lap ghost, green when ahead of it.
+  const delta = state.ghost ? state.ghost.delta : null;
+  if (delta !== null && delta !== undefined) {
+    ctx.fillStyle = delta >= 0 ? '#06d6a0' : '#ef476f';
+    ctx.font = '900 24px Trebuchet MS'; ctx.textAlign = 'left';
+    ctx.fillText(`👻 ${formatDelta(delta)}`, 40, 148);
   }
   // Item slot, top right
   panel(ctx, W - 306, 20, 284, 104);
@@ -86,6 +94,25 @@ export function drawHud(ctx, state) {
     ctx.fillText(toast, W / 2, 174);
   }
   drawMinimap(ctx, state);
+  drawCommentary(ctx, state);
+}
+
+// Race-caller ticker along the bottom edge, above the speedometer.
+function drawCommentary(ctx, state) {
+  const caller = state.commentator;
+  if (!caller) return;
+  const line = caller.current(state.time);
+  if (!line) return;
+  ctx.save();
+  ctx.globalAlpha = caller.alpha(state.time);
+  ctx.font = 'italic bold 25px Trebuchet MS';
+  const tw = ctx.measureText(line).width + 56;
+  panel(ctx, W / 2 - tw / 2, H - 66, tw, 48, 0.66);
+  ctx.fillStyle = '#ffe45e'; ctx.textAlign = 'left';
+  ctx.fillText('🎙', W / 2 - tw / 2 + 16, H - 34);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(line, W / 2 - tw / 2 + 52, H - 34);
+  ctx.restore();
 }
 
 // Oval minimap with a dot per kart, bottom left.
@@ -105,6 +132,19 @@ function drawMinimap(ctx, state) {
     ctx.strokeStyle = kart.isPlayer ? '#ffffff' : 'rgba(0,0,0,0.45)';
     ctx.lineWidth = kart.isPlayer ? 3 : 1.5;
     ctx.beginPath(); ctx.arc(x, y, kart.isPlayer ? 9 : 7, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  // Best-lap ghost marker: a hollow ring chasing (or leading) your dot.
+  const ghostDist = state.ghost ? state.ghost.ghostDist : null;
+  if (ghostDist !== null && ghostDist !== undefined) {
+    const t = (ghostDist % state.trackLen) / state.trackLen;
+    const a = -Math.PI / 2 + t * Math.PI * 2;
+    const gx = cx + Math.cos(a) * rx;
+    const gy = cy + Math.sin(a) * ry;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(gx, gy, 10, 0, 7); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath(); ctx.arc(gx, gy, 10, 0, 7); ctx.fill();
   }
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 16px Trebuchet MS'; ctx.textAlign = 'center';
   ctx.fillText('COMET COVE', cx, cy + 6);

@@ -8,6 +8,9 @@ import { renderScene, drawKart, W, H, CAM_H, CAM_DEPTH } from './render.js';
 import { drawHud, drawTitle, drawCountdown, drawResults } from './hud.js';
 import { initAudio, engineSound, sfx } from './audio.js';
 import { stageShot } from './shots.js';
+import { Particles } from './effects.js';
+import { LapGhost } from './ghost.js';
+import { Commentator } from './commentary.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -25,7 +28,10 @@ const state = {
   skyOffset: 0, hillOffset: 0, toast: '', toastUntil: 0,
   lapStart: 0, bestLap: 0, place: 4, finishOrder: [],
   rocketCharge: 0, slipstream: 0, slipToastAt: -9, paused: false,
+  particles: new Particles(), ghost: null, commentator: new Commentator(),
+  wasDrifting: false, wasSpinning: false,
 };
+state.ghost = new LapGhost(trackLen);
 
 function resetRace() {
   state.karts = makeGrid();
@@ -34,6 +40,8 @@ function resetRace() {
   state.raceTime = 0; state.lapStart = 0; state.bestLap = 0;
   state.finishOrder = []; state.toast = ''; state.place = 4;
   state.rocketCharge = 0; state.slipstream = 0; state.paused = false;
+  state.particles.clear(); state.ghost.reset(); state.commentator.reset();
+  state.wasDrifting = false; state.wasSpinning = false;
   for (const seg of segs) for (const box of seg.itemBoxes) box.taken = 0;
 }
 resetRace();
@@ -110,10 +118,12 @@ function update(dt) {
       if (state.rocketCharge > 2.2) {
         player.spin = 0.9;
         toast('Engine flooded! Ease off before GO next time', 2.6);
+        state.commentator.say('flooded', state.time);
         sfx.spin();
       } else if (state.rocketCharge > 0.45) {
         player.boost = Math.max(player.boost, 1.4);
         toast('ROCKET START! 🚀', 2.2);
+        state.commentator.say('rocketStart', state.time);
         sfx.boost();
       } else toast('GO! 3 laps — grab a ☄ crate!', 2.2);
       state.rocketCharge = 0;
@@ -144,6 +154,7 @@ function update(dt) {
         if (state.time - state.slipToastAt > 6) {
           state.slipToastAt = state.time;
           toast('Slipstream boost! 💨', 1.8);
+          state.commentator.say('slipstream', state.time);
           sfx.boost();
         }
       }
@@ -161,7 +172,7 @@ function update(dt) {
         if (box.taken <= state.time && !kart.item && Math.abs(kart.x - box.x) < 0.3) {
           box.taken = state.time + 6;
           kart.item = drawItem(standings(state.karts).indexOf(kart) + 1, rand);
-          if (kart.isPlayer) { toast(`Picked up ${kart.item === 'comet' ? 'Comet Boost' : kart.item === 'bubble' ? 'Bubble Guard' : kart.item === 'glitter' ? 'Glitter Bomb' : 'Slick Peel'} — SPACE to use`); sfx.pickup(); }
+          if (kart.isPlayer) { toast(`Picked up ${kart.item === 'comet' ? 'Comet Boost' : kart.item === 'bubble' ? 'Bubble Guard' : kart.item === 'glitter' ? 'Glitter Bomb' : 'Slick Peel'} — SPACE to use`); sfx.pickup(); state.particles.pickupBurst(W / 2, H - 150); }
         }
       }
       // Rivals use items on their own timers
@@ -177,17 +188,54 @@ function update(dt) {
         if (kart.isPlayer) {
           state.phase = 'results';
           sfx.fanfare();
-        } else toast(`${kart.racer.name} finishes!`);
+          const place = playerPlace(state.karts);
+          if (place === 1) {
+            state.particles.confettiCannon(W);
+            state.commentator.say('playerWin', state.time);
+          } else state.commentator.say('playerFinish', state.time, { place });
+        } else {
+          toast(`${kart.racer.name} finishes!`);
+          state.commentator.say('rivalFinish', state.time, { name: kart.racer.name });
+        }
       }
     }
     if (player.lap > beforeLap && state.phase === 'race') {
       const lapTime = state.time - state.lapStart;
       if (!state.bestLap || lapTime < state.bestLap) state.bestLap = lapTime;
+      state.ghost.finishLap(lapTime);
       state.lapStart = state.time;
       sfx.lap();
       toast(player.lap === TOTAL_LAPS ? 'FINAL LAP!' : `Lap ${player.lap} of ${TOTAL_LAPS}`, 2.4);
+      state.commentator.say(player.lap === TOTAL_LAPS ? 'finalLap' : 'lap', state.time, { lap: player.lap });
     }
     state.place = playerPlace(state.karts);
+    if (state.phase === 'race') {
+      // Ghost recording + live delta against the best lap so far.
+      const lapDist = ((player.progress % trackLen) + trackLen) % trackLen;
+      state.ghost.update(dt, lapDist, player.x, state.time - state.lapStart);
+      // Commentary: call overtakes and nose-to-tail racing at the front.
+      const order = standings(state.karts);
+      const idx = order.findIndex((k) => k.isPlayer);
+      state.commentator.watchPlace(
+        state.place, state.time,
+        idx > 0 ? order[idx - 1].racer.name : null,
+        idx < order.length - 1 ? order[idx + 1].racer.name : null,
+      );
+      state.commentator.watchCloseRace(
+        idx > 0 ? order[idx - 1].progress - player.progress : null,
+        state.time,
+      );
+      // Drift-release and spin moments for the caller + particles.
+      if (state.wasDrifting && !player.drifting && player.boost > 0.4) {
+        state.commentator.say('driftBoost', state.time);
+      }
+      if (!state.wasSpinning && player.spin > 0) {
+        state.commentator.say('playerSpun', state.time);
+        state.particles.spinStars(W / 2, H - 60);
+      }
+      state.wasDrifting = !!player.drifting;
+      state.wasSpinning = player.spin > 0;
+    }
   }
 
   // Parallax follows the curve under the player
@@ -208,16 +256,19 @@ function render() {
   const kartW = 300;
   const kartX = W / 2 + readInput().steer * 26;
   const kartY = H - 26 + bounce;
-  if (player.drifting) {
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    for (const sx of [-110, 110]) {
-      ctx.beginPath(); ctx.arc(kartX + sx, kartY - 8, 26 + Math.random() * 14, 0, 7); ctx.fill();
-    }
-    ctx.fillStyle = player.driftTime > 0.7 ? '#ffd166' : '#7bf1ff';
-    for (const sx of [-118, 118]) {
-      ctx.beginPath(); ctx.arc(kartX + sx, kartY - 4, 9, 0, 7); ctx.fill();
+  // Cosmetic particles around the player's kart. Render runs once per
+  // animation frame, so a fixed 1/60 step keeps emitters rate-true.
+  const pdt = 1 / 60;
+  if (state.phase === 'race' || state.phase === 'results') {
+    if (player.drifting) state.particles.driftSmoke(kartX, kartY, pdt, player.driftTime > 0.7);
+    if (player.boost > 0) state.particles.boostFlames(kartX, kartY, pdt);
+    if (player.offRoad && player.speed > 0) state.particles.offRoadDust(kartX, kartY, pdt);
+    if (state.slipstream > 0.08) {
+      state.particles.slipstreamStreaks(W, H, pdt, Math.min(1, state.slipstream / 0.9));
     }
   }
+  state.particles.update(pdt);
+  state.particles.draw(ctx);
   drawKart(ctx, kartX, kartY, kartW, player.racer, {
     boost: player.boost > 0, shield: player.shield > 0,
     spinAngle: player.spin > 0 ? state.time * 14 : 0,
