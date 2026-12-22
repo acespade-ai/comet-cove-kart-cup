@@ -55,6 +55,22 @@ export function drawHud(ctx, state) {
   ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(W - 216, H - 44, 180, 10);
   ctx.fillStyle = player.boost > 0 ? '#ff9f1c' : '#06d6a0';
   ctx.fillRect(W - 216, H - 44, 180 * Math.min(1, player.speed / (200 * 62 * 1.45)), 10);
+  // Slipstream charge meter, under the toast line
+  if (state.slipstream > 0.08) {
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.fillRect(W / 2 - 110, 204, 220, 12);
+    ctx.fillStyle = '#7bf1ff';
+    ctx.fillRect(W / 2 - 110, 204, 220 * Math.min(1, state.slipstream / 0.9), 12);
+    ctx.font = '900 19px Trebuchet MS'; ctx.textAlign = 'center';
+    ctx.fillText('SLIPSTREAM…', W / 2, 198);
+  }
+  if (state.paused) {
+    ctx.fillStyle = 'rgba(10,16,44,0.55)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#ffffff'; ctx.font = '900 72px Trebuchet MS'; ctx.textAlign = 'center';
+    ctx.fillText('⏸ PAUSED', W / 2, H / 2);
+    ctx.font = 'bold 26px Trebuchet MS';
+    ctx.fillText('Press P or ESC to keep racing', W / 2, H / 2 + 52);
+  }
   // Drift meter
   if (player.driftTime > 0.1) {
     ctx.fillStyle = player.driftTime > 0.7 ? '#ffd166' : '#7bf1ff';
@@ -108,11 +124,13 @@ export function drawTitle(ctx, time) {
   ctx.fillStyle = '#7bf1ff'; ctx.fillText('KART CUP', W / 2, 268);
   ctx.font = 'bold 27px Trebuchet MS'; ctx.fillStyle = '#ffffff';
   ctx.fillText('3 laps · 8 karts · item crates · drift boosts — cross the line first!', W / 2, 330);
-  panel(ctx, W / 2 - 330, 372, 660, 168, 0.66);
+  panel(ctx, W / 2 - 420, 372, 840, 196, 0.66);
   ctx.font = 'bold 24px Trebuchet MS'; ctx.fillStyle = '#e8f1ff';
   ctx.fillText('↑ / W  accelerate      ↓ / S  brake      ← → / A D  steer', W / 2, 424);
   ctx.fillText('SHIFT  drift (hold, then release for boost)     SPACE  use item', W / 2, 466);
   ctx.fillText('Mouse: hold left / right side to steer, click to start', W / 2, 508);
+  ctx.font = 'bold 21px Trebuchet MS'; ctx.fillStyle = '#ffd166';
+  ctx.fillText('Rev in the last countdown second for a ROCKET START · draft rivals for a slipstream', W / 2, 548);
   const pulse = 1 + Math.sin(time * 4) * 0.04;
   ctx.save(); ctx.translate(W / 2, 618); ctx.scale(pulse, pulse);
   ctx.fillStyle = '#e4572e';

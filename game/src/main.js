@@ -24,6 +24,7 @@ const state = {
   phase: 'title', time: 0, raceTime: 0, countdown: 3.999, lastCount: 4,
   skyOffset: 0, hillOffset: 0, toast: '', toastUntil: 0,
   lapStart: 0, bestLap: 0, place: 4, finishOrder: [],
+  rocketCharge: 0, slipstream: 0, slipToastAt: -9, paused: false,
 };
 
 function resetRace() {
@@ -32,6 +33,7 @@ function resetRace() {
   state.hazards = [];
   state.raceTime = 0; state.lapStart = 0; state.bestLap = 0;
   state.finishOrder = []; state.toast = ''; state.place = 4;
+  state.rocketCharge = 0; state.slipstream = 0; state.paused = false;
   for (const seg of segs) for (const box of seg.itemBoxes) box.taken = 0;
 }
 resetRace();
@@ -44,6 +46,7 @@ addEventListener('keydown', (e) => {
   initAudio();
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (e.code === 'Space' && state.phase === 'race') fireItem();
+  if ((e.code === 'KeyP' || e.code === 'Escape') && state.phase === 'race') state.paused = !state.paused;
   if ((e.code === 'Enter' || e.code === 'Space') && state.phase === 'title') startCountdown();
   else if (e.code === 'Enter' && state.phase === 'results') { resetRace(); startCountdown(); }
 });
@@ -85,20 +88,35 @@ function fireItem() {
 function startCountdown() {
   state.phase = 'countdown';
   state.countdown = 3.999; state.lastCount = 4;
+  state.rocketCharge = 0;
 }
 
 function update(dt) {
+  if (state.paused) return;
   state.time += dt;
   const player = state.player;
   const input = readInput();
 
   if (state.phase === 'countdown') {
     state.countdown -= dt;
+    // Rocket start: revving in the final second charges a launch boost;
+    // holding the throttle through the whole countdown floods the engine.
+    if (input.throttle) state.rocketCharge += dt;
+    else state.rocketCharge = Math.max(0, state.rocketCharge - dt * 2);
     const n = Math.ceil(state.countdown);
     if (n !== state.lastCount && n >= 0) { state.lastCount = n; sfx.count(n === 0); }
     if (state.countdown <= 0) {
       state.phase = 'race'; state.raceTime = 0; state.lapStart = state.time;
-      toast('GO! 3 laps — grab a ☄ crate!', 2.2);
+      if (state.rocketCharge > 2.2) {
+        player.spin = 0.9;
+        toast('Engine flooded! Ease off before GO next time', 2.6);
+        sfx.spin();
+      } else if (state.rocketCharge > 0.45) {
+        player.boost = Math.max(player.boost, 1.4);
+        toast('ROCKET START! 🚀', 2.2);
+        sfx.boost();
+      } else toast('GO! 3 laps — grab a ☄ crate!', 2.2);
+      state.rocketCharge = 0;
     }
   }
 
@@ -111,6 +129,25 @@ function update(dt) {
       if (!kart.isPlayer) updateRival(kart, segs, dt, true, player.progress, state.time);
     }
     collideKarts(state.karts);
+    // Slipstream: tuck in behind a rival to charge a draft boost, then
+    // slingshot past. Rewards following close instead of only item luck.
+    const drafting = state.karts.some((k) => !k.isPlayer && !k.finished
+      && k.progress - player.progress > SEG_LEN * 0.8
+      && k.progress - player.progress < SEG_LEN * 9
+      && Math.abs(k.x - player.x) < 0.42
+      && player.speed > MAX_SPEED * 0.55);
+    if (drafting && state.phase === 'race') {
+      state.slipstream += dt;
+      if (state.slipstream > 0.9) {
+        player.boost = Math.max(player.boost, 0.85);
+        state.slipstream = 0;
+        if (state.time - state.slipToastAt > 6) {
+          state.slipToastAt = state.time;
+          toast('Slipstream boost! 💨', 1.8);
+          sfx.boost();
+        }
+      }
+    } else state.slipstream = Math.max(0, state.slipstream - dt * 1.5);
     for (const msg of checkHazards(state.karts, state.hazards, dt)) toast(msg);
 
     // Item crates + boost pads under each kart

@@ -23,6 +23,11 @@ Items are comeback-weighted: leaders draw defence, the back of the pack
 draws boosts and glitter bombs. The HUD shows your lap, place, lap time,
 held item, speed and a live minimap of all eight karts.
 
+Two more ways to gain places: rev the throttle in the final countdown
+second for a **rocket start** (hold it the whole countdown and you'll flood
+the engine), and tuck in behind a rival to charge a **slipstream** boost
+and slingshot past. **P / ESC** pauses mid-race.
+
 ## Layout
 
 - `game/src/track.js` — the circuit: curves, hills, scenery, item rows
